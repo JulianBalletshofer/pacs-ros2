@@ -35,7 +35,7 @@ The `sara_shield` library must be built and installed into `/opt/safety_shield` 
 
 2. Clone the repository into a separate location:
 ```bash
-   git clone --recurse-submodules -b safety_shield_PACS git@gitlab.lrz.de:cps-robotics/sara-shield.git
+   git clone --recurse-submodules git@github.com:JulianBalletshofer/sara-shield-pacs.git
    cd sara_shield
 ```
 
@@ -115,7 +115,7 @@ Next, create a new ROS 2 workspace and clone in your `safety_demo` package.
 
 2. Clone your `safety_demo` package:
    ```bash
-   git clone -b safety_shield_PACS git@gitlab.lrz.de:jballetshofer/safety_demo.git
+   git clone --recurse-submodules git@github.com:JulianBalletshofer/pacs-ros2.git
    cd safety_demo
    ```   
 3. add prefix to the installed lib
