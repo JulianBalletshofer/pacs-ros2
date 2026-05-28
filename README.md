@@ -93,6 +93,7 @@ docker volume rm safety_demo_safety_shield_install
 ```
 
 Then rebuild:
+   - `safety_demo_safety_shield_install` — the install prefix (equivalent to `/opt/safety_shield`)
 
 ```bash
 ./docker/build_safety_shield
@@ -180,4 +181,17 @@ ros2 topic pub /goal_joint_states sensor_msgs/msg/JointState "{
   position: [ 0.5, -0.2, 0.1, 1.0, -0.5, 0.3 ]
 }" --once
 
+```
+
+## Citation
+
+If you use this work in your research, please cite:
+
+```bibtex
+@inproceedings{roemer_2025_PACS,
+      title={From Demonstrations to Safe Deployment: Path-Consistent Safety Filtering for Diffusion Policies}, 
+      author={Ralf Römer and Julian Balletshofer and Jakob Thumm and Marco Pavone and Angela P. Schoellig and Matthias Althoff},
+      year={2025},
+      booktitle = {Proc. of the IEEE Int. Conf. on Robotics and Automation (ICRA)},
+}
 ```
