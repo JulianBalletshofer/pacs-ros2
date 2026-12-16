@@ -1,0 +1,77 @@
+# Headless replication demo for PACS (ICRA 2026):
+#   "From Demonstrations to Safe Deployment: Path-Consistent Safety Filtering
+#    for Diffusion Policies"
+#
+# Builds sara-shield-pacs (pinned to the submodule commit) with its GTest
+# suite, builds the ROS 2 Humble workspace (safety_shield_node + dummy
+# publishers) and runs a self-terminating closed-loop demo that checks the
+# path-consistent braking of the safety filter on a Panda arm (CPU only).
+#
+# Build (from the repository root):
+#   docker build --progress=plain -f docker/Dockerfile.demo \
+#       --build-arg JOBS=3 -t osrr/julianballetshofer__pacs-ros2:demo .
+# Run (unit tests + closed-loop ROS 2 demo, prints "[demo] RESULT: PASS|FAIL"):
+#   docker run --rm --cpus=3 -e NVIDIA_VISIBLE_DEVICES=void \
+#       -e ROS_DOMAIN_ID=18 osrr/julianballetshofer__pacs-ros2:demo
+#
+# Note: the upstream code expects the commercial "ruckig pro" for multi-waypoint
+# trajectories; this image uses the open-source ruckig submodule (v0.15.3), so
+# the demo sends single joint-space goals (goal_joint_states), which do not
+# need intermediate waypoints.
+ARG ROS_DISTRO=humble
+FROM ros:${ROS_DISTRO}
+ARG ROS_DISTRO
+ARG JOBS=3
+ARG SARA_SHIELD_COMMIT=f6449368c83d87e3fc09d6d6d335be629ab25341
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-c"]
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git build-essential cmake libfmt-dev libeigen3-dev libgtest-dev \
+        libyaml-cpp-dev python3-numpy \
+        ros-${ROS_DISTRO}-sensor-msgs ros-${ROS_DISTRO}-trajectory-msgs \
+        ros-${ROS_DISTRO}-visualization-msgs ros-${ROS_DISTRO}-geometry-msgs \
+        ros-${ROS_DISTRO}-tf2 ros-${ROS_DISTRO}-tf2-ros \
+        ros-${ROS_DISTRO}-tf2-geometry-msgs ros-${ROS_DISTRO}-ament-index-cpp \
+        ros-${ROS_DISTRO}-xacro ros-${ROS_DISTRO}-robot-state-publisher \
+    && rm -rf /var/lib/apt/lists/*
+
+# sara-shield-pacs (the git submodule external/sara-shield; cloned over https
+# because .gitmodules uses an ssh URL)
+RUN git clone https://github.com/JulianBalletshofer/sara-shield-pacs.git /opt/src/sara-shield \
+    && cd /opt/src/sara-shield && git checkout ${SARA_SHIELD_COMMIT} \
+    && git submodule update --init --recursive --depth 50
+# <ruckig/trackig.hpp> is a ruckig-pro header that is included but never used
+COPY docker/shim/ruckig/trackig.hpp /opt/src/sara-shield/safety_shield/external/ruckig/include/ruckig/trackig.hpp
+# The waypoint planner uses the ruckig-pro constructor Ruckig(dofs, dt, max_waypoints),
+# which open-source ruckig only provides with its cloud client. Use Ruckig(dofs, dt):
+# single goals work unchanged; multi-waypoint requests fail (logged) as without pro.
+RUN sed -i 's/planner(DOFs, sample_time, max_waypoints);/planner(DOFs, sample_time); (void)max_waypoints;/' \
+        /opt/src/sara-shield/safety_shield/src/planning_utils_ruckig_pro.cc \
+    && grep -q 'planner(DOFs, sample_time);' /opt/src/sara-shield/safety_shield/src/planning_utils_ruckig_pro.cc
+
+RUN mkdir -p /opt/src/sara-shield/safety_shield/build && cd /opt/src/sara-shield/safety_shield/build \
+    && cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/safety_shield \
+        -DSAFETY_SHIELD_BUILD_TESTS=ON \
+    && make -j${JOBS} && make install
+
+ENV LD_LIBRARY_PATH=/opt/safety_shield/lib \
+    CMAKE_PREFIX_PATH=/opt/safety_shield \
+    MAKEFLAGS=-j3
+
+COPY ros2_ws/src /opt/ros2_ws/src
+RUN source /opt/ros/${ROS_DISTRO}/setup.bash && cd /opt/ros2_ws \
+    && colcon build --parallel-workers ${JOBS} --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+COPY docker/demo /opt/demo
+RUN cmake -S /opt/demo -B /opt/demo/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/demo \
+    && cmake --build /opt/demo/build -j${JOBS} && cmake --install /opt/demo/build
+RUN useradd --create-home --shell /bin/bash demo \
+    && chown -R demo:demo /opt/src/sara-shield/safety_shield/build \
+    && chmod +x /opt/demo/run_demo.bash
+
+USER demo
+WORKDIR /home/demo
+ENV ROS_DOMAIN_ID=18
+CMD ["/opt/demo/run_demo.bash"]
